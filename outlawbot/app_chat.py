@@ -68,6 +68,7 @@ class AppChat:
         self._task: asyncio.Task | None = None
         self._posted: set[int] = set()
         self.since = datetime.now(timezone.utc) - CATCH_UP
+        self._refused = False
 
     # --- the shared server -------------------------------------------------------------------
     @property
@@ -159,8 +160,19 @@ class AppChat:
         await self.client.wait_until_ready()
         log.info("App chat on: linking the app's Guild chat with channel %s.", self.cfg.app_chat_channel_id)
         while not self.client.is_closed():
+            wait = self.cfg.app_chat_poll_seconds
             try:
                 await self.relay_once()
+                self._refused = False
+            except discord.Forbidden as err:
+                # Discord refuses every bot post in a channel linked to WoW guild chat (error 20062), and the
+                # channel shows no sign of the link beforehand. Say so once and look again every few minutes.
+                if not self._refused:
+                    log.warning("App chat: Discord won't let OutlawBot post in channel %s (%s). If the channel is "
+                                "linked to WoW guild chat in Discord, point APP_CHAT_CHANNEL_ID at a channel that "
+                                "isn't. Trying again every 5 minutes.", self.cfg.app_chat_channel_id, err)
+                self._refused = True
+                wait = 300
             except Exception as err:   # a bad moment on the network must not stop the loop
                 log.warning("App chat: %s", err)
-            await asyncio.sleep(self.cfg.app_chat_poll_seconds)
+            await asyncio.sleep(wait)
