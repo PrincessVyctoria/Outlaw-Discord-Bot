@@ -108,6 +108,16 @@ def test_roster_data():
     assert "realmOffset" not in roster_data(export, {})
 
 
+def test_who_was_online_at_the_save():
+    export = {"v": 1, "at": 200, "roster": {"complete": False, "members": [
+        {"key": "A", "name": "A", "online": True}, {"key": "C", "name": "C", "online": "yes"}]}}
+    d = roster_data(export, {"at": 100, "members": [{"key": "B", "name": "B", "online": True}]})
+    by = {m["key"]: m for m in d["members"]}
+    assert by["A"]["online"] is True and "online" not in by["C"]
+    assert "online" not in by["B"]   # online at an older save
+    assert d["onlineAt"] == 200
+
+
 def test_sends_the_roster(tmp_path):
     path = tmp_path / "OutlawOS.lua"
     path.write_text(ROSTER_EXPORT, encoding="utf-8")

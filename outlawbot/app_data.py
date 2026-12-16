@@ -108,6 +108,8 @@ def member(m) -> dict | None:
         "mainSpec": spec_of(m.get("mainSpec")), "offSpec": spec_of(m.get("offSpec")),
     }
     out.update({k: v for k, v in extra.items() if v is not None})
+    if m.get("online") is True:
+        out["online"] = True   # online when the game wrote the export, not now
     return out
 
 
@@ -128,8 +130,12 @@ def roster_data(export: dict, current: dict | None) -> dict | None:
     if not r.get("complete"):
         # Only part of the guild: whoever is not in it stays as the server has them.
         mine = {m["key"] for m in members}
-        members = [m for m in current.get("members") or [] if isinstance(m, dict) and m.get("key") not in mine] + members
+        # Their "online" was true at an older save, so it is dropped.
+        members = [{k: v for k, v in m.items() if k != "online"}
+                   for m in current.get("members") or [] if isinstance(m, dict) and m.get("key") not in mine] + members
     data = {"guild": export.get("guild"), "realm": export.get("realm"), "at": at, "members": members, "source": "OutlawOS"}
+    if _num(at):
+        data["onlineAt"] = at   # who was online is as of this save
     offset = _num(export.get("realmOffset"))
     if offset is not None and -840 <= offset <= 840:
         data["realmOffset"] = offset   # the realm's clock minus UTC, in minutes, for realm time in the app
