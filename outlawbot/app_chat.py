@@ -1,5 +1,9 @@
 """The Outlaws app's guild chat, linked to /g through #in-game-chat.
 
+Today the app only reads: the game's own Discord guild chat link carries /g into #in-game-chat, and Discord takes
+no bot posts in a channel linked that way (error 20062), so posting app messages stays off (APP_CHAT_SEND=off).
+The rest below was written for WoWChat, which does take bot posts.
+
 WoWChat already carries /g to a Discord channel and back. This copies that channel into the app's Guild chat,
 and posts the app's Guild messages into it, where WoWChat takes them into the game:
 
@@ -123,10 +127,14 @@ class AppChat:
             return True   # our own post of an app message: the app has it already
         if message.type not in (discord.MessageType.default, discord.MessageType.reply):
             return True
-        if message.author.bot:
+        if message.author.bot or getattr(message, "webhook_id", None):
             if self.cfg.wowchat_bot_id and message.author.id != self.cfg.wowchat_bot_id:
                 return True
             line = parse_wowchat(message.content)
+            if line is None and not (message.content or "").lstrip().startswith("`"):
+                # The game's own link posts each /g line under the character's name, with the message as is.
+                body = from_discord(message)
+                line = (message.author.display_name, body) if body else None
             if line:
                 await self.save(source="game", name=line[0], body=line[1], discord_id=message.id)
             return True
@@ -158,6 +166,9 @@ class AppChat:
 
     async def _run(self):
         await self.client.wait_until_ready()
+        if not self.cfg.app_chat_send:
+            log.info("App chat on: copying channel %s into the app's Guild chat (read only).", self.cfg.app_chat_channel_id)
+            return
         log.info("App chat on: linking the app's Guild chat with channel %s.", self.cfg.app_chat_channel_id)
         while not self.client.is_closed():
             wait = self.cfg.app_chat_poll_seconds

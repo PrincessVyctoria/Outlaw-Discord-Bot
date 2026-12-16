@@ -41,6 +41,7 @@ class Config:
     wowchat_bot_id: int | None = None
     app_chat_poll_seconds: float = 3.0
     app_chat_on: bool = False
+    app_chat_send: bool = False   # post the app's Guild messages in the channel (off: the app only reads /g)
 
 
 def load() -> Config:
@@ -79,4 +80,5 @@ def load() -> Config:
         wowchat_bot_id=_int("WOWCHAT_BOT_ID"),
         app_chat_poll_seconds=max(1.0, float(os.environ.get("APP_CHAT_POLL_SECONDS", "3") or 3)),
         app_chat_on=bool(app_channel and supabase_url and supabase_url.startswith("https://") and supabase_key),
+        app_chat_send=os.environ.get("APP_CHAT_SEND", "off").strip().lower() in ("on", "1", "yes"),
     )

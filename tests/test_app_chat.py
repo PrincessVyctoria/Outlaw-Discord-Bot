@@ -46,10 +46,11 @@ class FakeClient:
         return self.ch if cid == self.ch.id else None
 
 
-def msg(mid, content, *, author_id=1, bot=False, name="Mags", channel_id=42):
+def msg(mid, content, *, author_id=1, bot=False, name="Mags", channel_id=42, webhook_id=None):
     return SimpleNamespace(
         id=mid, content=content, clean_content=content, attachments=[], type=discord.MessageType.default,
-        channel=SimpleNamespace(id=channel_id), author=SimpleNamespace(id=author_id, bot=bot, display_name=name))
+        webhook_id=webhook_id, channel=SimpleNamespace(id=channel_id),
+        author=SimpleNamespace(id=author_id, bot=bot, display_name=name))
 
 
 def fake_server(rows):
@@ -141,6 +142,29 @@ def test_only_the_named_wowchat_bot():
     asyncio.run(run())
 
 
+def test_game_link_lines():
+    """The game's own Discord link posts a /g line under the character's name."""
+    async def run():
+        rows = []
+        app, _ = fake_server(rows)
+        server = TestServer(app)
+        await server.start_server()
+        try:
+            cfg = Config(token="x", timezone=ZoneInfo("America/New_York"), app_chat_channel_id=42,
+                         supabase_url=str(server.make_url("")).rstrip("/"), supabase_service_key="svc", app_chat_on=True)
+            chat = AppChat(FakeClient(FakeChannel(42)), cfg)
+            await chat.on_message(msg(1, "anyone up for Deadmines?", author_id=50, name="Corwin", webhook_id=77))
+            await chat.on_message(msg(2, "lfg", author_id=51, bot=True, name="Wren"))
+            await chat.on_message(msg(3, "  ", author_id=51, bot=True, name="Wren"))
+            assert [(r["source"], r["author_name"], r["body"]) for r in rows] == [
+                ("game", "Corwin", "anyone up for Deadmines?"), ("game", "Wren", "lfg")]
+            await chat._session.close()
+        finally:
+            await server.close()
+
+    asyncio.run(run())
+
+
 def test_config_switch(monkeypatch):
     from outlawbot import config
     for k in ("APP_CHAT_CHANNEL_ID", "SUPABASE_URL", "SUPABASE_SERVICE_KEY"):
@@ -153,3 +177,6 @@ def test_config_switch(monkeypatch):
     monkeypatch.setenv("SUPABASE_SERVICE_KEY", "secret")
     c = config.load()
     assert c.app_chat_on and c.app_chat_channel_id == 1569498198144323585
+    assert not c.app_chat_send
+    monkeypatch.setenv("APP_CHAT_SEND", "on")
+    assert config.load().app_chat_send
