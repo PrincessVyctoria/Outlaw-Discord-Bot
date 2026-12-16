@@ -6,8 +6,8 @@ the roster (there when OutlawOS's web companion is switched on) as guild_data 'r
 beside its own, and its members, ranks and classes follow the roster.
 
 With the web companion on, the export also holds polls, the bulletin, the Gazette, the showcase and the guild bank
-(each its own guild_data row, supabase/migrations/0003 in the app), recruit trials from an officer's client
-(officer_data 'trials', which only officers read) and who is on leave (member_leave, merged with leave set in the app).
+(each its own guild_data row, supabase/migrations/0003 in the app), recruit trials, the roster log and the officer notes
+from an officer's client (officer_data, which only officers read; 0003 and 0004) and who is on leave (member_leave, merged with leave set in the app).
 
 On when OUTLAWOS_SAVEDVARS, SUPABASE_URL and SUPABASE_SERVICE_KEY are all set.
 """
@@ -175,12 +175,25 @@ def section_rows(export: dict) -> list[dict]:
     return rows
 
 
+# What only officers read (officer_data): there only when an officer's client wrote the export.
+OFFICER_SECTIONS = {"trials": "trials", "rosterlog": "events", "notes": "notes"}
+
+
+def officer_rows(export: dict) -> list[dict]:
+    """officer_data rows: recruit trials (0003), the roster log and OutlawOS's officer notes (0004)."""
+    if not isinstance(export, dict) or export.get("v") != EXPORT_VERSION:
+        return []
+    rows = []
+    for kind, field in OFFICER_SECTIONS.items():
+        if kind in export:
+            value = tidy(export[kind])
+            rows.append({"kind": kind, "data": {"at": export.get("at"), field: value if isinstance(value, list) else []}})
+    return rows
+
+
 def trials_row(export: dict) -> dict | None:
     """officer_data 'trials', there only when an officer's client wrote the export."""
-    if not isinstance(export, dict) or export.get("v") != EXPORT_VERSION or "trials" not in export:
-        return None
-    trials = tidy(export["trials"])
-    return {"kind": "trials", "data": {"at": export.get("at"), "trials": trials if isinstance(trials, list) else []}}
+    return next((r for r in officer_rows(export) if r["kind"] == "trials"), None)
 
 
 def _when(v) -> float:
@@ -328,9 +341,9 @@ class AppData:
         for row in section_rows(export):
             if await self.push(row):
                 sent.append(row["kind"])
-        trials = trials_row(export)
-        if trials and await self.push(trials, table="officer_data"):
-            sent.append("trials")
+        for row in officer_rows(export):   # one at a time: a server without 0004 still takes the trials
+            if await self.push(row, table="officer_data"):
+                sent.append(row["kind"])
         if "leave" in export:
             n = await self.send_leave(export)
             if n is not None:

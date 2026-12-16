@@ -165,9 +165,32 @@ def test_game_link_lines():
     asyncio.run(run())
 
 
+def test_officer_channel():
+    """The officers' channel goes to the app's Officer chat, and works without the /g channel."""
+    async def run():
+        rows = []
+        app, _ = fake_server(rows)
+        server = TestServer(app)
+        await server.start_server()
+        try:
+            cfg = Config(token="x", timezone=ZoneInfo("America/New_York"), officer_chat_channel_id=77,
+                         supabase_url=str(server.make_url("")).rstrip("/"), supabase_service_key="svc", app_chat_on=True)
+            chat = AppChat(FakeClient(FakeChannel(42)), cfg)
+            assert await chat.on_message(msg(1, "trial review tonight", channel_id=77, name="Nell"))
+            assert await chat.on_message(msg(2, "from the game", channel_id=77, bot=True, name="Selka", webhook_id=5))
+            assert not await chat.on_message(msg(3, "guild line", channel_id=42))
+            assert [(r["channel"], r["source"], r["author_name"]) for r in rows] == [
+                ("officer", "discord", "Nell"), ("officer", "game", "Selka")]
+            await chat._session.close()
+        finally:
+            await server.close()
+
+    asyncio.run(run())
+
+
 def test_config_switch(monkeypatch):
     from outlawbot import config
-    for k in ("APP_CHAT_CHANNEL_ID", "SUPABASE_URL", "SUPABASE_SERVICE_KEY"):
+    for k in ("APP_CHAT_CHANNEL_ID", "OFFICER_CHAT_CHANNEL_ID", "SUPABASE_URL", "SUPABASE_SERVICE_KEY"):
         monkeypatch.delenv(k, raising=False)
     monkeypatch.setenv("DISCORD_TOKEN", "x")
     monkeypatch.setattr(config, "load_dotenv", lambda: None)
@@ -180,3 +203,7 @@ def test_config_switch(monkeypatch):
     assert not c.app_chat_send
     monkeypatch.setenv("APP_CHAT_SEND", "on")
     assert config.load().app_chat_send
+    monkeypatch.delenv("APP_CHAT_CHANNEL_ID")
+    monkeypatch.setenv("OFFICER_CHAT_CHANNEL_ID", "55")
+    c = config.load()
+    assert c.app_chat_on and c.officer_chat_channel_id == 55 and c.app_chat_channel_id is None

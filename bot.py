@@ -55,7 +55,7 @@ class OutlawBot(discord.Client):
         if not CFG.routes:
             log.info("No submission channels set.")
         log.info("Calendar sync: %s.", "on" if self.calendar else "off (set GUILD_ID and OUTLAWOS_SAVEDVARS in .env)")
-        log.info("App chat: %s.", "on" if self.app_chat else "off (set APP_CHAT_CHANNEL_ID, SUPABASE_URL and SUPABASE_SERVICE_KEY in .env)")
+        log.info("App chat: %s.", "on" if self.app_chat else "off (set APP_CHAT_CHANNEL_ID or OFFICER_CHAT_CHANNEL_ID, SUPABASE_URL and SUPABASE_SERVICE_KEY in .env)")
         log.info("App calendar: %s.", "on" if self.app_data else "off (set OUTLAWOS_SAVEDVARS, SUPABASE_URL and SUPABASE_SERVICE_KEY in .env)")
 
     async def on_message(self, message: discord.Message):

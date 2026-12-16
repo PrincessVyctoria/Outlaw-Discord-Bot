@@ -88,9 +88,9 @@ class AppChat:
             self._session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=15))
         return self._session
 
-    async def save(self, *, source: str, name: str, body: str, discord_id: int) -> bool:
+    async def save(self, *, source: str, name: str, body: str, discord_id: int, channel: str = "guild") -> bool:
         """A line from the channel into the app. A message already saved (same Discord post) is skipped."""
-        row = {"channel": "guild", "source": source, "author_name": name[:48], "body": body, "discord_message_id": str(discord_id)}
+        row = {"channel": channel, "source": source, "author_name": name[:48], "body": body, "discord_message_id": str(discord_id)}
         s = await self.session()
         async with s.post(self._url("?on_conflict=discord_message_id"), json=row,
                           headers={**self._headers, "Prefer": "return=minimal,resolution=ignore-duplicates"}) as r:
@@ -121,7 +121,11 @@ class AppChat:
     # --- Discord to the app ------------------------------------------------------------------
     async def on_message(self, message: discord.Message) -> bool:
         """Copies a line of the linked channel into the app. Returns whether the message was in that channel."""
-        if message.channel.id != self.cfg.app_chat_channel_id:
+        if self.cfg.app_chat_channel_id and message.channel.id == self.cfg.app_chat_channel_id:
+            where = "guild"
+        elif self.cfg.officer_chat_channel_id and message.channel.id == self.cfg.officer_chat_channel_id:
+            where = "officer"   # only officers can read the app's Officer chat (supabase/migrations/0002)
+        else:
             return False
         if self.client.user and message.author.id == self.client.user.id:
             return True   # our own post of an app message: the app has it already
@@ -136,11 +140,11 @@ class AppChat:
                 body = from_discord(message)
                 line = (message.author.display_name, body) if body else None
             if line:
-                await self.save(source="game", name=line[0], body=line[1], discord_id=message.id)
+                await self.save(source="game", name=line[0], body=line[1], discord_id=message.id, channel=where)
             return True
         body = from_discord(message)
         if body:
-            await self.save(source="discord", name=message.author.display_name, body=body, discord_id=message.id)
+            await self.save(source="discord", name=message.author.display_name, body=body, discord_id=message.id, channel=where)
         return True
 
     # --- the app to Discord ------------------------------------------------------------------
@@ -166,6 +170,10 @@ class AppChat:
 
     async def _run(self):
         await self.client.wait_until_ready()
+        if self.cfg.officer_chat_channel_id:
+            log.info("App chat: copying channel %s into the app's Officer chat (read only).", self.cfg.officer_chat_channel_id)
+        if not self.cfg.app_chat_channel_id:
+            return
         if not self.cfg.app_chat_send:
             log.info("App chat on: copying channel %s into the app's Guild chat (read only).", self.cfg.app_chat_channel_id)
             return

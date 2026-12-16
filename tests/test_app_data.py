@@ -142,7 +142,7 @@ def test_sends_the_roster(tmp_path):
     assert "prefRoles" not in roster["members"][1]
 
 
-from outlawbot.app_data import leave_changes, roster_keys, section_rows, spec_of, tidy, trials_row
+from outlawbot.app_data import leave_changes, officer_rows, roster_keys, section_rows, spec_of, tidy, trials_row
 
 
 def test_spec_and_tidy():
@@ -165,6 +165,16 @@ def test_section_rows():
     assert section_rows({"v": 1, "at": 1}) == [] and section_rows({"v": 2, "polls": []}) == []
     assert trials_row({"v": 1, "at": 3, "trials": {}}) == {"kind": "trials", "data": {"at": 3, "trials": []}}
     assert trials_row({"v": 1}) is None
+
+
+def test_officer_rows():
+    export = {"v": 1, "at": 4, "trials": [], "rosterlog": [{"action": "join", "target": "Hal", "at": 3.0}],
+              "notes": [{"key": "Hal-Realm", "notes": [{"text": "Kind", "at": 2}]}]}
+    rows = {r["kind"]: r["data"] for r in officer_rows(export)}
+    assert rows["rosterlog"] == {"at": 4, "events": [{"action": "join", "target": "Hal", "at": 3}]}
+    assert rows["notes"]["notes"][0]["key"] == "Hal-Realm" and rows["trials"] == {"at": 4, "trials": []}
+    assert officer_rows({"v": 1, "at": 1}) == [] and officer_rows({"v": 9, "notes": []}) == []
+    assert [r["kind"] for r in officer_rows({"v": 1, "notes": {}})] == ["notes"]
 
 
 def test_leave_changes():

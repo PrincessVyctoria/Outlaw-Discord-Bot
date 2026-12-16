@@ -36,6 +36,7 @@ class Config:
     default_hours: float = 2.0
     expect_guild: str | None = None
     app_chat_channel_id: int | None = None
+    officer_chat_channel_id: int | None = None   # the officers' channel, copied into the app's Officer chat (read only)
     supabase_url: str | None = None
     supabase_service_key: str | None = None
     wowchat_bot_id: int | None = None
@@ -63,6 +64,7 @@ def load() -> Config:
     supabase_url = os.environ.get("SUPABASE_URL", "").strip() or None
     supabase_key = os.environ.get("SUPABASE_SERVICE_KEY", "").strip() or None
     app_channel = _int("APP_CHAT_CHANNEL_ID")
+    officer_channel = _int("OFFICER_CHAT_CHANNEL_ID")
     return Config(
         token=os.environ["DISCORD_TOKEN"],
         timezone=tz,
@@ -75,10 +77,11 @@ def load() -> Config:
         default_hours=float(os.environ.get("CALENDAR_DEFAULT_HOURS", "2") or 2),
         expect_guild=os.environ.get("CALENDAR_GUILD_NAME", "").strip() or None,
         app_chat_channel_id=app_channel,
+        officer_chat_channel_id=officer_channel,
         supabase_url=supabase_url,
         supabase_service_key=supabase_key,
         wowchat_bot_id=_int("WOWCHAT_BOT_ID"),
         app_chat_poll_seconds=max(1.0, float(os.environ.get("APP_CHAT_POLL_SECONDS", "3") or 3)),
-        app_chat_on=bool(app_channel and supabase_url and supabase_url.startswith("https://") and supabase_key),
+        app_chat_on=bool((app_channel or officer_channel) and supabase_url and supabase_url.startswith("https://") and supabase_key),
         app_chat_send=os.environ.get("APP_CHAT_SEND", "off").strip().lower() in ("on", "1", "yes"),
     )
