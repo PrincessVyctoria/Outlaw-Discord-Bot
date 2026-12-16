@@ -260,6 +260,7 @@ class AppData:
         self._session = session
         self._mtime: float | None = None
         self._sent_at = None
+        self._roster_waiting: dict | None = None   # an export whose roster the server refused, tried each minute
         self._task: asyncio.Task | None = None
 
     @staticmethod
@@ -319,6 +320,7 @@ class AppData:
         except OSError:
             return False
         if mtime == self._mtime:
+            await self.retry_roster()
             return False
         export = await asyncio.to_thread(luaparse.read_file, self.cfg.savedvars, "OutlawOSExport")
         row = calendar_row(export)
@@ -328,18 +330,22 @@ class AppData:
         if row["data"].get("at") == self._sent_at:
             self._mtime = mtime
             return False
-        sent = await self.push(row)
-        ok = False
-        if sent:
-            log.info("App calendar: sent %d events.", len(row["data"]["events"]))
-            ok = await self.send_roster(export)
-        if sent and ok:
-            self._mtime, self._sent_at = mtime, row["data"].get("at")
-            # The rest is sent once a save: one that fails waits for the next /reload, so a server without 0003
-            # is not asked every minute.
-            await self.send_rest(export)
-            return True
-        return False   # tried again next round
+        if not await self.push(row):
+            return False   # the server is away: the whole save is tried again next round
+        log.info("App calendar: sent %d events.", len(row["data"]["events"]))
+        self._mtime, self._sent_at = mtime, row["data"].get("at")
+        # Each part goes on its own, so one the server refuses never holds back the others. The rest is sent once a
+        # save (a server without 0003 is not asked every minute); a refused roster is tried again each minute, since
+        # ranks and characters hang on it.
+        self._roster_waiting = None if await self.send_roster(export) else export
+        if self._roster_waiting is not None:
+            log.warning("App roster: not taken yet; trying again each minute.")
+        await self.send_rest(export)
+        return True
+
+    async def retry_roster(self) -> None:
+        if self._roster_waiting is not None and await self.send_roster(self._roster_waiting):
+            self._roster_waiting = None
 
     async def send_rest(self, export: dict) -> None:
         sent = []

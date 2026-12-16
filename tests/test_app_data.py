@@ -251,3 +251,45 @@ def test_sends_the_rest(tmp_path):
     assert leave[1] == "member_key" and leave[2][0]["member_key"] == "Hal" and leave[2][0]["source"] == "game"
     assert "updated_by" not in leave[2][0]
     assert posted[4][2]["data"]["trials"][0]["name"] == "Hal"
+
+
+def test_a_refused_roster_holds_back_nothing(tmp_path):
+    """The roster the server refuses is tried again each minute; the calendar and the rest go regardless."""
+    path = tmp_path / "OutlawOS.lua"
+    path.write_text(ROSTER_EXPORT.replace("OutlawOSExport = {", 'OutlawOSExport = {\n  motd = { text = "Raid at 8" },', 1), encoding="utf-8")
+    posted, refuse = [], {"roster": True}
+
+    async def get(request):
+        return web.json_response([{"data": {"at": 1, "members": []}}])
+
+    async def post(request):
+        row = await request.json()
+        if row.get("kind") == "roster" and refuse["roster"]:
+            return web.json_response({"message": "cannot call jsonb_each on a non-object"}, status=400)
+        posted.append(row["kind"])
+        return web.Response(status=201)
+
+    async def run():
+        app = web.Application()
+        app.router.add_get("/rest/v1/guild_data", get)
+        app.router.add_post("/rest/v1/guild_data", post)
+        srv = TestServer(app)
+        await srv.start_server()
+        try:
+            cfg = Config(token="x", timezone=ZoneInfo("America/New_York"), savedvars=str(path),
+                         supabase_url=str(srv.make_url("")).rstrip("/"), supabase_service_key="svc")
+            data = AppData(cfg)
+            assert await data.tick() is True
+            assert posted == ["calendar", "motd"]          # the roster was refused, the rest still went
+            assert await data.tick() is False
+            assert posted == ["calendar", "motd"]          # tried again, still refused
+            refuse["roster"] = False
+            assert await data.tick() is False
+            assert posted == ["calendar", "motd", "roster"]
+            assert await data.tick() is False
+            assert posted == ["calendar", "motd", "roster"]  # sent once
+            await data._session.close()
+        finally:
+            await srv.close()
+
+    asyncio.run(run())
