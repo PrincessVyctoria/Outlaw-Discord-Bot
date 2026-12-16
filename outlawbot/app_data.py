@@ -130,6 +130,9 @@ def roster_data(export: dict, current: dict | None) -> dict | None:
         mine = {m["key"] for m in members}
         members = [m for m in current.get("members") or [] if isinstance(m, dict) and m.get("key") not in mine] + members
     data = {"guild": export.get("guild"), "realm": export.get("realm"), "at": at, "members": members, "source": "OutlawOS"}
+    offset = _num(export.get("realmOffset"))
+    if offset is not None and -840 <= offset <= 840:
+        data["realmOffset"] = offset   # the realm's clock minus UTC, in minutes, for realm time in the app
     officer_max = _num(r.get("officerMax"))
     if officer_max is None:
         officer_max = _num(current.get("officerMaxRank"))
@@ -312,6 +315,12 @@ class AppData:
                 log.warning("App %s: the server said %s: %s", table, r.status, (await r.text())[:200])
                 return None
             return await r.json()
+
+    async def delete(self, table: str, query: str) -> bool:
+        url = f"{self.cfg.supabase_url.rstrip('/')}/rest/v1/{table}?{query}"
+        s = await self.session()
+        async with s.delete(url, headers=self._headers()) as r:
+            return r.status < 300
 
     async def tick(self) -> bool:
         """Sends the calendar and the roster if the game wrote the file since the last time. True when it sent."""

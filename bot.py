@@ -21,6 +21,7 @@ from outlawbot import config, submissions
 from outlawbot.calendar_sync import CalendarSync
 from outlawbot.app_chat import AppChat
 from outlawbot.app_data import AppData
+from outlawbot.app_push import AppPush
 
 HERE = Path(__file__).resolve().parent
 logging.basicConfig(level=logging.INFO, format="[%(asctime)s] [%(levelname)-8s] %(name)s: %(message)s",
@@ -39,6 +40,7 @@ class OutlawBot(discord.Client):
         self.calendar = CalendarSync(self, CFG, str(HERE / "calendar_state.json")) if CFG.calendar_on else None
         self.app_chat = AppChat(self, CFG) if CFG.app_chat_on else None
         self.app_data = AppData(CFG) if AppData.wanted(CFG) else None
+        self.app_push = AppPush(self.app_data) if self.app_data and CFG.app_push_on else None
 
     async def setup_hook(self):
         if self.calendar:
@@ -47,6 +49,8 @@ class OutlawBot(discord.Client):
             self.app_chat.start()
         if self.app_data:
             self.app_data.start()
+        if self.app_push:
+            self.app_push.start()
 
     async def on_ready(self):
         log.info("Logged in as %s.", self.user)
@@ -57,6 +61,7 @@ class OutlawBot(discord.Client):
         log.info("Calendar sync: %s.", "on" if self.calendar else "off (set GUILD_ID and OUTLAWOS_SAVEDVARS in .env)")
         log.info("App chat: %s.", "on" if self.app_chat else "off (set APP_CHAT_CHANNEL_ID or OFFICER_CHAT_CHANNEL_ID, SUPABASE_URL and SUPABASE_SERVICE_KEY in .env)")
         log.info("App calendar: %s.", "on" if self.app_data else "off (set OUTLAWOS_SAVEDVARS, SUPABASE_URL and SUPABASE_SERVICE_KEY in .env)")
+        log.info("App alerts: %s.", "on" if self.app_push else "off (APP_ALERTS=off in .env, or the app calendar is off)")
 
     async def on_message(self, message: discord.Message):
         if self.app_chat:

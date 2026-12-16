@@ -102,6 +102,10 @@ def test_roster_data():
     assert [m["key"] for m in roster_data(export, {"members": [{"key": "B"}]})["members"]] == ["A"]
     assert roster_data({"v": 1, "at": 1}, {}) is None
     assert roster_data({"v": 1, "roster": {"members": []}}, {}) is None
+    # the realm's clock goes with it, when the game gave a sensible one
+    assert roster_data({**export, "realmOffset": -300}, {})["realmOffset"] == -300
+    assert "realmOffset" not in roster_data({**export, "realmOffset": 9999}, {})
+    assert "realmOffset" not in roster_data(export, {})
 
 
 def test_sends_the_roster(tmp_path):

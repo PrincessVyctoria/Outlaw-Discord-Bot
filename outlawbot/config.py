@@ -43,6 +43,7 @@ class Config:
     app_chat_poll_seconds: float = 3.0
     app_chat_on: bool = False
     app_chat_send: bool = False   # post the app's Guild messages in the channel (off: the app only reads /g)
+    app_push_on: bool = True      # alerts on members' phones for news, new events and sign-ins (APP_ALERTS=off to stop)
 
 
 def load() -> Config:
@@ -84,4 +85,5 @@ def load() -> Config:
         app_chat_poll_seconds=max(1.0, float(os.environ.get("APP_CHAT_POLL_SECONDS", "3") or 3)),
         app_chat_on=bool((app_channel or officer_channel) and supabase_url and supabase_url.startswith("https://") and supabase_key),
         app_chat_send=os.environ.get("APP_CHAT_SEND", "off").strip().lower() in ("on", "1", "yes"),
+        app_push_on=os.environ.get("APP_ALERTS", "on").strip().lower() not in ("off", "0", "no"),
     )
