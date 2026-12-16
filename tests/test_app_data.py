@@ -140,3 +140,98 @@ def test_sends_the_roster(tmp_path):
     assert [m["key"] for m in roster["members"]] == ["Vyctoria", "Hal"]
     assert roster["members"][0]["prefRoles"] == ["HEALER"] and "avgIlvl" not in roster["members"][0]
     assert "prefRoles" not in roster["members"][1]
+
+
+from outlawbot.app_data import leave_changes, roster_keys, section_rows, spec_of, tidy, trials_row
+
+
+def test_spec_and_tidy():
+    assert spec_of({"key": "bear", "name": "Feral (Tank)", "role": "T"}) == {"key": "bear", "name": "Feral (Tank)", "role": "T"}
+    assert spec_of({"name": "X", "role": "?"})["role"] == "D" and spec_of({}) is None
+    m = member({"key": "A", "name": "A", "mainSpec": {"key": "restodr", "name": "Restoration", "role": "H"}})
+    assert m["mainSpec"]["role"] == "H" and "offSpec" not in m
+    assert tidy({"a": {}, "b": [1.0, None, {"c": 2.5}]}) == {"a": [], "b": [1, {"c": 2.5}]}
+
+
+def test_section_rows():
+    export = {"v": 1, "at": 9, "polls": [{"id": "a", "options": ["Y", "N"], "counts": [1, 2]}], "bulletin": {},
+              "gazette": [{"week": "7", "text": "Hi"}], "showcase": {"members": {}, "milestones": {}},
+              "bank": {"money": 5, "tabs": [], "needs": {}}}
+    rows = {r["kind"]: r["data"] for r in section_rows(export)}
+    assert rows["polls"] == {"polls": [{"id": "a", "options": ["Y", "N"], "counts": [1, 2]}], "at": 9}
+    assert rows["bulletin"] == {"posts": [], "at": 9} and rows["gazette"]["issues"][0]["text"] == "Hi"
+    assert rows["showcase"] == {"members": [], "milestones": [], "at": 9}
+    assert rows["bank"]["money"] == 5 and rows["bank"]["needs"] == []
+    assert section_rows({"v": 1, "at": 1}) == [] and section_rows({"v": 2, "polls": []}) == []
+    assert trials_row({"v": 1, "at": 3, "trials": {}}) == {"kind": "trials", "data": {"at": 3, "trials": []}}
+    assert trials_row({"v": 1}) is None
+
+
+def test_leave_changes():
+    keys = roster_keys({"members": [{"name": "Hal", "key": "Hal-Realm"}, {"name": "Nell", "key": "Nell-Realm"}]})
+    assert keys == {"hal": "Hal-Realm", "nell": "Nell-Realm"}
+    export = {"v": 1, "leave": [{"name": "Hal", "untilAt": 2000, "note": "Trip", "at": 100},
+                                {"name": "Nell", "untilAt": 3000, "at": 100}, {"name": "Zed", "untilAt": 4000, "at": 1}]}
+    rows = [
+        {"member_key": "Nell-Realm", "leave_until": 9999, "note": None, "source": "app", "updated_at": "1970-01-01T00:05:00+00:00"},
+        {"member_key": "Old-Realm", "leave_until": 5000, "note": "x", "source": "game", "updated_at": "1970-01-01T00:00:01Z"},
+        {"member_key": "Kept-Realm", "leave_until": 5000, "note": None, "source": "app", "updated_at": "1970-01-01T00:00:01Z"},
+    ]
+    out = {c["member_key"]: c for c in leave_changes(export, rows, keys)}
+    assert out["Hal-Realm"] == {"member_key": "Hal-Realm", "leave_until": 2000, "note": "Trip", "source": "game"}
+    assert "Nell-Realm" not in out          # set in the app after the game's word: waits for /timeaway
+    assert out["Zed"]["leave_until"] == 4000    # not on the roster: kept under the name
+    assert out["Old-Realm"]["leave_until"] is None   # came back early in game
+    assert "Kept-Realm" not in out          # set in the app, never seen in game: left alone
+    # nothing changes when the server already matches
+    same = [{"member_key": "Hal-Realm", "leave_until": 2000, "note": "Trip", "source": "game"}]
+    assert "Hal-Realm" not in {c["member_key"] for c in leave_changes(export, same, keys)}
+    assert leave_changes({"v": 1}, rows, keys) == []
+
+
+def test_sends_the_rest(tmp_path):
+    path = tmp_path / "OutlawOS.lua"
+    path.write_text(ROSTER_EXPORT.replace('["calendar"] = {', '''["polls"] = { { ["id"] = "a", ["question"] = "Q", ["options"] = { "Y", "N" } } },
+["bank"] = { ["money"] = 7, ["tabs"] = {} },
+["trials"] = { { ["name"] = "Hal", ["state"] = "trial" } },
+["leave"] = { { ["name"] = "Hal", ["untilAt"] = 1798000000, ["note"] = "Trip", ["at"] = 1796000000 } },
+["calendar"] = {'''), encoding="utf-8")
+    posted = []
+
+    async def get_guild(request):
+        return web.json_response([])
+
+    async def get_leave(request):
+        return web.json_response([])
+
+    def post(table):
+        async def handle(request):
+            posted.append((table, request.query.get("on_conflict"), await request.json()))
+            return web.Response(status=201)
+        return handle
+
+    async def run():
+        app = web.Application()
+        app.router.add_get("/rest/v1/guild_data", get_guild)
+        app.router.add_get("/rest/v1/member_leave", get_leave)
+        for t in ("guild_data", "officer_data", "member_leave"):
+            app.router.add_post(f"/rest/v1/{t}", post(t))
+        srv = TestServer(app)
+        await srv.start_server()
+        try:
+            cfg = Config(token="x", timezone=ZoneInfo("America/New_York"), savedvars=str(path),
+                         supabase_url=str(srv.make_url("")).rstrip("/"), supabase_service_key="svc")
+            data = AppData(cfg)
+            assert await data.tick() is True
+            await data._session.close()
+        finally:
+            await srv.close()
+
+    asyncio.run(run())
+    what = [(t, b["kind"]) if isinstance(b, dict) else (t, len(b)) for t, _, b in posted]
+    assert what == [("guild_data", "calendar"), ("guild_data", "roster"), ("guild_data", "polls"), ("guild_data", "bank"),
+                    ("officer_data", "trials"), ("member_leave", 1)]
+    leave = posted[-1]
+    assert leave[1] == "member_key" and leave[2][0]["member_key"] == "Hal" and leave[2][0]["source"] == "game"
+    assert "updated_by" not in leave[2][0]
+    assert posted[4][2]["data"]["trials"][0]["name"] == "Hal"
