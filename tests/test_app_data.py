@@ -167,6 +167,12 @@ def test_section_rows():
     assert trials_row({"v": 1}) is None
 
 
+def test_motd_row():
+    rows = {r["kind"]: r["data"] for r in section_rows({"v": 1, "at": 4, "motd": {"text": "Raid Thursday at 8"}})}
+    assert rows == {"motd": {"motd": "Raid Thursday at 8", "at": 4, "from": "game"}}
+    assert section_rows({"v": 1, "motd": {"text": ""}}) == [] and section_rows({"v": 1, "motd": "x"}) == []
+
+
 def test_officer_rows():
     export = {"v": 1, "at": 4, "trials": [], "rosterlog": [{"action": "join", "target": "Hal", "at": 3.0}],
               "notes": [{"key": "Hal-Realm", "notes": [{"text": "Kind", "at": 2}]}]}

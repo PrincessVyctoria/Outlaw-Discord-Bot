@@ -5,7 +5,7 @@ logout) is copied to the app's shared server each time the game writes it: the c
 the roster (there when OutlawOS's web companion is switched on) as guild_data 'roster'. The app shows those events
 beside its own, and its members, ranks and classes follow the roster.
 
-With the web companion on, the export also holds polls, the bulletin, the Gazette, the showcase and the guild bank
+With the web companion on, the export also holds the message of the day, polls, the bulletin, the Gazette, the showcase and the guild bank
 (each its own guild_data row, supabase/migrations/0003 in the app), recruit trials, the roster log and the officer notes
 from an officer's client (officer_data, which only officers read; 0003 and 0004) and who is on leave (member_leave, merged with leave set in the app).
 
@@ -172,6 +172,11 @@ def section_rows(export: dict) -> list[dict]:
             continue
         data["at"] = export.get("at")
         rows.append({"kind": kind, "data": data})
+    # The game's message of the day, in the same row the app's own goes in. Left out while the game had none.
+    motd = export.get("motd")
+    text = _str(motd.get("text"), 255) if isinstance(motd, dict) else None
+    if text:
+        rows.append({"kind": "motd", "data": {"motd": text, "at": export.get("at"), "from": "game"}})
     return rows
 
 
