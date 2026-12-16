@@ -35,6 +35,12 @@ class Config:
     days_ahead: int = 30
     default_hours: float = 2.0
     expect_guild: str | None = None
+    app_chat_channel_id: int | None = None
+    supabase_url: str | None = None
+    supabase_service_key: str | None = None
+    wowchat_bot_id: int | None = None
+    app_chat_poll_seconds: float = 3.0
+    app_chat_on: bool = False
 
 
 def load() -> Config:
@@ -53,6 +59,9 @@ def load() -> Config:
                                                                 "An officer will verify it soon. Happy hunting!")))
     savedvars = os.environ.get("OUTLAWOS_SAVEDVARS", "").strip().strip('"') or None
     guild_id = _int("GUILD_ID")
+    supabase_url = os.environ.get("SUPABASE_URL", "").strip() or None
+    supabase_key = os.environ.get("SUPABASE_SERVICE_KEY", "").strip() or None
+    app_channel = _int("APP_CHAT_CHANNEL_ID")
     return Config(
         token=os.environ["DISCORD_TOKEN"],
         timezone=tz,
@@ -64,4 +73,10 @@ def load() -> Config:
         days_ahead=_int("CALENDAR_DAYS_AHEAD") or 30,
         default_hours=float(os.environ.get("CALENDAR_DEFAULT_HOURS", "2") or 2),
         expect_guild=os.environ.get("CALENDAR_GUILD_NAME", "").strip() or None,
+        app_chat_channel_id=app_channel,
+        supabase_url=supabase_url,
+        supabase_service_key=supabase_key,
+        wowchat_bot_id=_int("WOWCHAT_BOT_ID"),
+        app_chat_poll_seconds=max(1.0, float(os.environ.get("APP_CHAT_POLL_SECONDS", "3") or 3)),
+        app_chat_on=bool(app_channel and supabase_url and supabase_url.startswith("https://") and supabase_key),
     )

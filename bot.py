@@ -5,6 +5,8 @@ What it does, each part switched on by its settings in .env (see .env.example):
     officers' log channel, removed, and confirmed to the player by DM. (outlawbot/submissions.py)
   * The guild calendar: OutlawOS's calendar becomes Discord Scheduled Events, kept up to date, with an
     announcement and a phone-calendar file for each new event. (outlawbot/calendar_sync.py)
+  * The Outlaws app's guild chat: #in-game-chat (WoWChat's /g channel) copied into the app, and the app's Guild
+    messages posted there for WoWChat to carry into /g. (outlawbot/app_chat.py)
 
 Start it with tray_launcher.pyw (no window, an icon by the clock) or run_bot.bat.
 """
@@ -16,6 +18,7 @@ import discord
 
 from outlawbot import config, submissions
 from outlawbot.calendar_sync import CalendarSync
+from outlawbot.app_chat import AppChat
 
 HERE = Path(__file__).resolve().parent
 logging.basicConfig(level=logging.INFO, format="[%(asctime)s] [%(levelname)-8s] %(name)s: %(message)s",
@@ -32,10 +35,13 @@ class OutlawBot(discord.Client):
     def __init__(self):
         super().__init__(intents=intents)
         self.calendar = CalendarSync(self, CFG, str(HERE / "calendar_state.json")) if CFG.calendar_on else None
+        self.app_chat = AppChat(self, CFG) if CFG.app_chat_on else None
 
     async def setup_hook(self):
         if self.calendar:
             self.calendar.start()
+        if self.app_chat:
+            self.app_chat.start()
 
     async def on_ready(self):
         log.info("Logged in as %s.", self.user)
@@ -44,8 +50,15 @@ class OutlawBot(discord.Client):
         if not CFG.routes:
             log.info("No submission channels set.")
         log.info("Calendar sync: %s.", "on" if self.calendar else "off (set GUILD_ID and OUTLAWOS_SAVEDVARS in .env)")
+        log.info("App chat: %s.", "on" if self.app_chat else "off (set APP_CHAT_CHANNEL_ID, SUPABASE_URL and SUPABASE_SERVICE_KEY in .env)")
 
     async def on_message(self, message: discord.Message):
+        if self.app_chat:
+            try:
+                if await self.app_chat.on_message(message):
+                    return
+            except Exception as err:   # the app being away must never break the rest of the bot
+                log.warning("App chat: %s", err)
         await submissions.handle(self, CFG, message)
 
 
